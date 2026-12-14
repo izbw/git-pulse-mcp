@@ -1,35 +1,22 @@
 # git-pulse-mcp
 
-一个纯本地只读的 Git 历史分析 MCP Server（带 CLI）。通过解析本地 `.git` 提交记录，帮 AI 助手在改代码前或接手老项目时快速了解热点文件、隐式共现耦合、可能漏改的关联文件、适合的 Reviewer 以及模块维护集中度。
+让 AI 编程助手读懂你本地 Git 历史的小工具：改完代码提交前帮你防漏改、找对人 Review、摸清老项目哪些地方最容易改出问题、顺手整理研发周报。
 
-全程调用本地 `git` 命令计算后返回精简 JSON，不联网、不需要任何 API Key。
+纯本地只读运行，不联网，不需要 API Key。
 
-## 输出示例
+## 装上之后能干嘛？
 
-在准备修改或提交代码前跑一次变更影响面检查：
+配好之后，在 Cursor / Claude / Antigravity 里直接问 AI 就行：
 
-```text
-$ uv run git-pulse-cli ./my-project --impact src/service/order.py
-=== Git Pulse Change Impact Check ===
-Source:        explicit (1 target files)
-Risk Level:    HIGH
+- “我刚改完代码，帮我看看有没有漏改相关文件？该找谁 Review？”
+- “我刚接手这个项目，帮我看看哪些文件改动最频繁、哪些模块只有一个人写过？”
+- “帮我总结一下过去 7 天大家改了什么，整理一份周报。”
 
---- Target Files ---
-  src/service/order.py (history_commits=18, churn=940, lines=420)
+## 快速开始
 
---- Potentially Missing Coupled Files (3) ---
-  [conf= 66.7%] tests/test_order.py (co_changes=12/18)
-  [conf= 44.4%] src/api/order.py (co_changes=8/18)
-  [conf= 22.2%] docs/order-api.md (co_changes=4/18)
+需要 Python >= 3.11 和 [uv](https://docs.astral.sh/uv/)。
 
---- Recommended Reviewers ---
-  alice (commits=14, share=58%)
-  bob (commits=7, share=29%)
-```
-
-## 安装与使用
-
-需要 Python >= 3.11 和 [uv](https://docs.astral.sh/uv/)：
+**1. 克隆并安装**
 
 ```bash
 git clone https://github.com/izbw/git-pulse-mcp.git
@@ -37,28 +24,7 @@ cd git-pulse-mcp
 uv sync
 ```
 
-### CLI
-
-```bash
-# 仓库健康度总览（默认过滤 lockfile 和常见生成文件）
-uv run git-pulse-cli /path/to/repo --days 180
-
-# 变更影响面检查（不传文件参数时自动读取工作区未提交修改）
-uv run git-pulse-cli /path/to/repo --impact
-uv run git-pulse-cli /path/to/repo --impact src/api.py
-
-# 按周或按 Tag 汇总最近改动
-uv run git-pulse-cli /path/to/repo --weekly --days 7
-uv run git-pulse-cli /path/to/repo --weekly --since-ref v1.0.0
-
-# 保留 lockfile 或导出 JSON
-uv run git-pulse-cli /path/to/repo --no-exclude
-uv run git-pulse-cli /path/to/repo --json
-```
-
-### MCP 客户端配置
-
-在 Cursor / Claude Desktop / Antigravity 的 MCP 配置中添加：
+**2. 加到你的 MCP 客户端配置里**
 
 ```json
 {
@@ -76,33 +42,37 @@ uv run git-pulse-cli /path/to/repo --json
 }
 ```
 
-## 提供的 Tools 与 Prompts
+## 也可以直接在终端运行
 
-| 名称 | 类型 | 说明 |
-| :--- | :--- | :--- |
-| `tool_get_repo_overview` | Tool | 当前分支、总提交数、窗口内活跃作者数及顶层目录文件分布 |
-| `tool_analyze_hotspots` | Tool | 按修改次数、代码翻动量（churn）和文件行数计算风险分，排序热点文件 |
-| `tool_analyze_logical_coupling` | Tool | 统计同提交共现次数与 Jaccard 耦合度，过滤单次大批量提交 |
-| `tool_analyze_commit_hygiene` | Tool | 统计 Conventional Commits 合规率、Merge 比例与模糊提交样本 |
-| `tool_analyze_bus_factor` | Tool | 按顶层模块统计作者贡献占比，标出单人主导的高风险模块 |
-| `tool_analyze_change_impact` | Tool | 基于未提交改动或指定文件预测可能漏改的关联文件，并推荐 Reviewer |
-| `tool_analyze_recent_changes` | Tool | 过滤 Merge 后按类型和模块汇总近期提交，支持作者和 `since_ref` 筛选 |
-| `repo_health_audit` | Prompt | 串联前 5 个工具输出仓库诊断摘要 |
-| `pre_commit_risk_check` | Prompt | 针对工作区待提交改动做漏改预警和 Reviewer 推荐 |
-| `weekly_dev_report` | Prompt | 整理近期提交为周报或 Changelog |
+不想配 MCP 客户端时，直接跑命令行也能看结果：
 
-## 实现细节
+```bash
+# 查看项目整体情况（自动过滤 pnpm-lock.yaml、uv.lock 等锁文件）
+uv run git-pulse-cli /path/to/repo
 
-- 默认过滤常见锁文件与生成产物（如 `pnpm-lock.yaml`、`package-lock.json`、`uv.lock`、`auto-imports.d.ts`、`*.min.js` 等），可通过 `exclude_generated=False` 关闭或通过 `exclude_patterns` 追加规则。
-- 全部 7 个 Tool 均标注 `ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)`。
-- 行数统计仅针对改动过的文件按需读取；CLI 报告模式复用单次 `git ls-files` 与 `git log` 结果，避免大型仓库下重复扫描磁盘。
+# 检查当前未提交的改动有没有漏改关联文件
+uv run git-pulse-cli /path/to/repo --impact
 
-## 测试与构建
+# 总结最近 7 天的提交记录
+uv run git-pulse-cli /path/to/repo --weekly --days 7
+```
+
+## 内置工具
+
+- `tool_analyze_change_impact`：根据当前改动预测可能漏改的文件，并按历史提交记录推荐 Reviewer
+- `tool_get_repo_overview`：查看仓库分支、提交总量、活跃人数和目录分布
+- `tool_analyze_hotspots`：找出改动最频繁、代码量变化最大的热点文件
+- `tool_analyze_logical_coupling`：找出历史上经常在同一次提交里一起修改的文件对
+- `tool_analyze_commit_hygiene`：检查 Commit 信息是否规范
+- `tool_analyze_bus_factor`：检查哪些目录只有一个人长期维护
+- `tool_analyze_recent_changes`：按提交类型和目录汇总最近一段时间的改动
+
+内置快捷 Prompt：`repo_health_audit`（全面体检）、`pre_commit_risk_check`（提交前检查）、`weekly_dev_report`（生成周报）。
+
+## 测试
 
 ```bash
 uv run pytest -v
-npx @modelcontextprotocol/inspector uv --directory /path/to/git-pulse-mcp run git-pulse-mcp
-uv build
 ```
 
 ## License
