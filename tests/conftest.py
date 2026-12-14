@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -15,8 +16,6 @@ def _git(repo: Path, *args: str, author_name: str = "Alice", author_email: str =
         "GIT_COMMITTER_NAME": author_name,
         "GIT_COMMITTER_EMAIL": author_email,
     }
-    import os
-
     full_env = {**os.environ, **env}
     res = subprocess.run(
         ["git", *args],
@@ -60,18 +59,19 @@ def empty_repo(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def sample_repo(tmp_path: Path) -> Path:
-    """Create a realistic Git repository covering hotspots, coupling, hygiene, and bus factor."""
+    """Create a realistic Git repository covering hotspots, coupling, lockfile noise, hygiene, and bus factor."""
     repo = tmp_path / "sample_repo"
     repo.mkdir()
     _git(repo, "init")
     _git(repo, "config", "user.name", "Alice")
     _git(repo, "config", "user.email", "alice@example.com")
 
-    # 1. Initial core & coupled files (Alice)
+    # 1. Initial core, coupled files, and noisy lockfile (Alice)
     _commit_files(
         repo,
         {
             "README.md": "# Sample Repo\n",
+            "pnpm-lock.yaml": "\n".join(f"pkg-{i}: 1.0.{i}" for i in range(120)) + "\n",
             "src/core.py": "\n".join(f"line_{i} = {i}" for i in range(40)) + "\n",
             "src/api.py": "def get_user():\n    return {}\n",
             "src/schema.py": "USER_FIELDS = ['id']\n",
@@ -81,10 +81,11 @@ def sample_repo(tmp_path: Path) -> Path:
         author_email="alice@example.com",
     )
 
-    # 2-4. Repeated co-changes of api.py + schema.py + core.py (Bob & Alice)
+    # 2-4. Repeated co-changes of api.py + schema.py + core.py + lockfile (Bob & Alice)
     _commit_files(
         repo,
         {
+            "pnpm-lock.yaml": "\n".join(f"pkg-{i}: 1.1.{i}" for i in range(160)) + "\n",
             "src/core.py": "\n".join(f"line_{i} = {i * 2}" for i in range(55)) + "\n",
             "src/api.py": "def get_user():\n    return {'id': 1}\n",
             "src/schema.py": "USER_FIELDS = ['id', 'name']\n",
@@ -96,6 +97,7 @@ def sample_repo(tmp_path: Path) -> Path:
     _commit_files(
         repo,
         {
+            "pnpm-lock.yaml": "\n".join(f"pkg-{i}: 1.2.{i}" for i in range(200)) + "\n",
             "src/core.py": "\n".join(f"line_{i} = {i * 3}" for i in range(70)) + "\n",
             "src/api.py": "def get_user():\n    return {'id': 1, 'email': 'a@b.c'}\n",
             "src/schema.py": "USER_FIELDS = ['id', 'name', 'email']\n",
@@ -107,6 +109,7 @@ def sample_repo(tmp_path: Path) -> Path:
     _commit_files(
         repo,
         {
+            "pnpm-lock.yaml": "\n".join(f"pkg-{i}: 1.3.{i}" for i in range(240)) + "\n",
             "src/core.py": "\n".join(f"line_{i} = {i * 4}" for i in range(85)) + "\n",
             "src/api.py": "def get_user():\n    return {'id': 1, 'role': 'admin'}\n",
             "src/schema.py": "USER_FIELDS = ['id', 'name', 'email', 'role']\n",
@@ -129,7 +132,7 @@ def sample_repo(tmp_path: Path) -> Path:
             author_email="charlie@example.com",
         )
 
-    # 9. Bulk commit touching 25 generated files (must be skipped by logical coupling filter)
+    # 9. Bulk commit touching 25 files (must be skipped by logical coupling filter)
     bulk_files = {f"generated/file_{i:02d}.txt": f"generated content {i}\n" for i in range(25)}
     _commit_files(
         repo,

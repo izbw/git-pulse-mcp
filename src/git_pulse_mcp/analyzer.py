@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -13,7 +14,29 @@ from .git_runner import (
     get_current_branch,
     get_total_commit_count,
     get_tracked_files_line_counts,
+    get_working_tree_changed_files,
     validate_repo,
+)
+
+DEFAULT_EXCLUDE_PATTERNS: tuple[str, ...] = (
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "yarn.lock",
+    "uv.lock",
+    "poetry.lock",
+    "Cargo.lock",
+    "go.sum",
+    "composer.lock",
+    "Gemfile.lock",
+    "Pipfile.lock",
+    "auto-imports.d.ts",
+    "components.d.ts",
+    "*.min.js",
+    "*.min.css",
+    "*.map",
+    "*.snap",
+    "dist/*",
+    "build/*",
 )
 
 _CONVENTIONAL_RE = re.compile(
@@ -47,9 +70,17 @@ _VAGUE_SUBJECTS = frozenset(
 )
 
 
+def _normalize_path(file_path: str) -> str:
+    """Normalize repo-relative file path to POSIX style without leading './'."""
+    normalized = file_path.strip().replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized.lstrip("/")
+
+
 def _top_level_module(file_path: str) -> str:
     """Return the first path segment of a repo-relative path, or '(root)'."""
-    normalized = file_path.replace("\\", "/").strip("/")
+    normalized = _normalize_path(file_path)
     if "/" not in normalized:
         return "(root)"
     return normalized.split("/", 1)[0]
@@ -59,6 +90,70 @@ def _iso_utc(timestamp: int) -> str | None:
     if timestamp <= 0:
         return None
     return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
+
+
+def _is_excluded(
+    file_path: str,
+    exclude_generated: bool = True,
+    exclude_patterns: list[str] | None = None,
+) -> bool:
+    """Return True if file_path matches built-in noise patterns or custom exclude_patterns."""
+    patterns: list[str] = []
+    if exclude_generated:
+        patterns.extend(DEFAULT_EXCLUDE_PATTERNS)
+    if exclude_patterns:
+        patterns.extend(exclude_patterns)
+    if not patterns:
+        return False
+
+    normalized = _normalize_path(file_path)
+    basename = normalized.rsplit("/", 1)[-1]
+    for pattern in patterns:
+        pat = pattern.strip().replace("\\", "/")
+        if not pat:
+            continue
+        if fnmatch.fnmatch(normalized, pat) or fnmatch.fnmatch(basename, pat):
+            return True
+    return False
+
+
+def _collect_co_change_stats(
+    commits: list[CommitRecord],
+    max_files_per_commit: int,
+    exclude_generated: bool,
+    exclude_patterns: list[str] | None,
+) -> tuple[Counter[str], Counter[tuple[str, str]], int, int, int]:
+    """Aggregate per-file counts and file-pair co-changes with noise & bulk filtering."""
+    file_counts: Counter[str] = Counter()
+    pair_counts: Counter[tuple[str, str]] = Counter()
+    analyzed_commits = 0
+    skipped_bulk_commits = 0
+    excluded_files_seen: set[str] = set()
+
+    for commit in commits:
+        if commit.is_merge:
+            continue
+        filtered_files: set[str] = set()
+        for fstat in commit.files:
+            norm = _normalize_path(fstat.path)
+            if _is_excluded(norm, exclude_generated=exclude_generated, exclude_patterns=exclude_patterns):
+                excluded_files_seen.add(norm)
+                continue
+            filtered_files.add(norm)
+
+        unique_files = sorted(filtered_files)
+        if len(unique_files) > max_files_per_commit:
+            skipped_bulk_commits += 1
+            continue
+
+        analyzed_commits += 1
+        for path in unique_files:
+            file_counts[path] += 1
+        if len(unique_files) >= 2:
+            for a, b in combinations(unique_files, 2):
+                pair_counts[(a, b)] += 1
+
+    return file_counts, pair_counts, analyzed_commits, skipped_bulk_commits, len(excluded_files_seen)
 
 
 def get_repo_overview(repo_path: str, days: int = 90) -> dict:
@@ -98,7 +193,13 @@ def get_repo_overview(repo_path: str, days: int = 90) -> dict:
     }
 
 
-def analyze_hotspots(repo_path: str, days: int = 90, limit: int = 15) -> dict:
+def analyze_hotspots(
+    repo_path: str,
+    days: int = 90,
+    limit: int = 15,
+    exclude_generated: bool = True,
+    exclude_patterns: list[str] | None = None,
+) -> dict:
     """Identify high-churn, frequently modified files ranked by normalized risk score."""
     root = validate_repo(repo_path)
     commits = get_commit_history(root, days=days)
@@ -108,6 +209,7 @@ def analyze_hotspots(repo_path: str, days: int = 90, limit: int = 15) -> dict:
         lambda: {"commit_count": 0, "lines_added": 0, "lines_deleted": 0}
     )
     non_merge_commits = 0
+    excluded_files_seen: set[str] = set()
 
     for commit in commits:
         if commit.is_merge:
@@ -115,10 +217,14 @@ def analyze_hotspots(repo_path: str, days: int = 90, limit: int = 15) -> dict:
         non_merge_commits += 1
         seen_in_commit: set[str] = set()
         for fstat in commit.files:
-            entry = stats[fstat.path]
-            if fstat.path not in seen_in_commit:
+            norm = _normalize_path(fstat.path)
+            if _is_excluded(norm, exclude_generated=exclude_generated, exclude_patterns=exclude_patterns):
+                excluded_files_seen.add(norm)
+                continue
+            entry = stats[norm]
+            if norm not in seen_in_commit:
                 entry["commit_count"] += 1
-                seen_in_commit.add(fstat.path)
+                seen_in_commit.add(norm)
             entry["lines_added"] += fstat.added
             entry["lines_deleted"] += fstat.deleted
 
@@ -128,6 +234,7 @@ def analyze_hotspots(repo_path: str, days: int = 90, limit: int = 15) -> dict:
             "window_days": days,
             "analyzed_commits": non_merge_commits,
             "total_files_changed": 0,
+            "excluded_files_count": len(excluded_files_seen),
             "hotspots": [],
         }
 
@@ -167,6 +274,7 @@ def analyze_hotspots(repo_path: str, days: int = 90, limit: int = 15) -> dict:
         "window_days": days,
         "analyzed_commits": non_merge_commits,
         "total_files_changed": len(records),
+        "excluded_files_count": len(excluded_files_seen),
         "hotspots": records[: max(1, limit)],
     }
 
@@ -177,29 +285,21 @@ def analyze_logical_coupling(
     min_co_changes: int = 3,
     max_files_per_commit: int = 20,
     limit: int = 15,
+    exclude_generated: bool = True,
+    exclude_patterns: list[str] | None = None,
 ) -> dict:
-    """Detect file pairs that frequently change together while filtering noisy bulk commits."""
+    """Detect file pairs that frequently change together while filtering noise and bulk commits."""
     root = validate_repo(repo_path)
     commits = get_commit_history(root, days=days)
 
-    file_counts: Counter[str] = Counter()
-    pair_counts: Counter[tuple[str, str]] = Counter()
-    analyzed_commits = 0
-    skipped_bulk_commits = 0
-
-    for commit in commits:
-        if commit.is_merge:
-            continue
-        unique_files = sorted({f.path for f in commit.files})
-        if len(unique_files) > max_files_per_commit:
-            skipped_bulk_commits += 1
-            continue
-        analyzed_commits += 1
-        for path in unique_files:
-            file_counts[path] += 1
-        if len(unique_files) >= 2:
-            for a, b in combinations(unique_files, 2):
-                pair_counts[(a, b)] += 1
+    file_counts, pair_counts, analyzed_commits, skipped_bulk_commits, excluded_files_count = (
+        _collect_co_change_stats(
+            commits=commits,
+            max_files_per_commit=max_files_per_commit,
+            exclude_generated=exclude_generated,
+            exclude_patterns=exclude_patterns,
+        )
+    )
 
     coupled_pairs = []
     for (file_a, file_b), co_changes in pair_counts.items():
@@ -235,6 +335,7 @@ def analyze_logical_coupling(
         "max_files_per_commit": max_files_per_commit,
         "analyzed_commits": analyzed_commits,
         "skipped_bulk_commits": skipped_bulk_commits,
+        "excluded_files_count": excluded_files_count,
         "total_coupled_pairs": len(coupled_pairs),
         "coupled_pairs": coupled_pairs[: max(1, limit)],
     }
@@ -300,9 +401,7 @@ def analyze_commit_hygiene(repo_path: str, days: int = 90, max_commits: int = 50
     compliance_rate = (
         round((conventional_count / non_merge_count) * 100.0, 2) if non_merge_count > 0 else 0.0
     )
-    avg_len = (
-        round(sum(subject_lengths) / non_merge_count, 1) if non_merge_count > 0 else 0.0
-    )
+    avg_len = round(sum(subject_lengths) / non_merge_count, 1) if non_merge_count > 0 else 0.0
     merge_ratio = round(merge_commits / total, 3)
 
     return {
@@ -378,4 +477,214 @@ def analyze_bus_factor(repo_path: str, days: int = 180, limit: int = 15) -> dict
         "high_risk_modules": high_risk_count,
         "medium_risk_modules": medium_risk_count,
         "modules": modules[: max(1, limit)],
+    }
+
+
+def analyze_change_impact(
+    repo_path: str,
+    target_files: list[str] | None = None,
+    days: int = 180,
+    min_co_changes: int = 2,
+    max_files_per_commit: int = 20,
+    exclude_generated: bool = True,
+    exclude_patterns: list[str] | None = None,
+) -> dict:
+    """Predict missing co-changed files, risk level, and best reviewers for pending changes."""
+    root = validate_repo(repo_path)
+    if target_files:
+        source = "explicit"
+        normalized_targets = sorted({_normalize_path(f) for f in target_files if f and f.strip()})
+    else:
+        source = "working_tree"
+        normalized_targets = get_working_tree_changed_files(root)
+
+    if not normalized_targets:
+        return {
+            "repo_path": str(root),
+            "source": source,
+            "window_days": days,
+            "target_files": [],
+            "risk_level": "low",
+            "file_risks": [],
+            "potentially_missing_files": [],
+            "recommended_reviewers": [],
+            "note": "No changed files detected.",
+        }
+
+    commits = get_commit_history(root, days=days)
+    tracked_lines = get_tracked_files_line_counts(root)
+    file_counts, pair_counts, analyzed_commits, skipped_bulk_commits, _ = _collect_co_change_stats(
+        commits=commits,
+        max_files_per_commit=max_files_per_commit,
+        exclude_generated=exclude_generated,
+        exclude_patterns=exclude_patterns,
+    )
+
+    file_churn: Counter[str] = Counter()
+    file_authors: dict[str, Counter[str]] = defaultdict(Counter)
+    for commit in commits:
+        if commit.is_merge:
+            continue
+        author_label = commit.author_name or commit.author_email or "Unknown"
+        seen: set[str] = set()
+        for fstat in commit.files:
+            norm = _normalize_path(fstat.path)
+            file_churn[norm] += fstat.added + fstat.deleted
+            if norm not in seen:
+                file_authors[norm][author_label] += 1
+                seen.add(norm)
+
+    target_set = set(normalized_targets)
+    file_risks = []
+    reviewer_scores: Counter[str] = Counter()
+    missing_candidates: dict[str, dict] = {}
+
+    for target in normalized_targets:
+        t_commits = file_counts.get(target, 0)
+        file_risks.append(
+            {
+                "path": target,
+                "historical_commits": t_commits,
+                "historical_churn": file_churn.get(target, 0),
+                "current_lines": tracked_lines.get(target, 0),
+            }
+        )
+        for author_name, count in file_authors.get(target, {}).items():
+            reviewer_scores[author_name] += count
+
+        if t_commits <= 0:
+            continue
+
+        for (file_a, file_b), co_changes in pair_counts.items():
+            if co_changes < min_co_changes:
+                continue
+            if file_a == target:
+                other = file_b
+            elif file_b == target:
+                other = file_a
+            else:
+                continue
+            if other in target_set:
+                continue
+
+            prob = round(co_changes / t_commits, 3)
+            existing = missing_candidates.get(other)
+            if existing is None or (prob, co_changes) > (existing["confidence"], existing["co_changes"]):
+                missing_candidates[other] = {
+                    "path": other,
+                    "triggered_by": target,
+                    "co_changes": co_changes,
+                    "target_commits": t_commits,
+                    "confidence": prob,
+                }
+
+    potentially_missing = sorted(
+        missing_candidates.values(),
+        key=lambda item: (item["confidence"], item["co_changes"]),
+        reverse=True,
+    )[:10]
+
+    total_reviewer_touches = sum(reviewer_scores.values())
+    recommended_reviewers = [
+        {
+            "author": author,
+            "target_file_commits": count,
+            "share": round(count / total_reviewer_touches, 3) if total_reviewer_touches > 0 else 0.0,
+        }
+        for author, count in reviewer_scores.most_common(5)
+    ]
+
+    max_target_commits = max((r["historical_commits"] for r in file_risks), default=0)
+    if max_target_commits >= 10 or len(potentially_missing) >= 3 or len(normalized_targets) >= 15:
+        risk_level = "high"
+    elif max_target_commits >= 4 or len(potentially_missing) >= 1:
+        risk_level = "medium"
+    else:
+        risk_level = "low"
+
+    return {
+        "repo_path": str(root),
+        "source": source,
+        "window_days": days,
+        "analyzed_commits": analyzed_commits,
+        "skipped_bulk_commits": skipped_bulk_commits,
+        "target_files": normalized_targets,
+        "risk_level": risk_level,
+        "file_risks": file_risks,
+        "potentially_missing_files": potentially_missing,
+        "recommended_reviewers": recommended_reviewers,
+    }
+
+
+def analyze_recent_changes(
+    repo_path: str,
+    days: int = 7,
+    author: str | None = None,
+    since_ref: str | None = None,
+    max_commits: int = 200,
+) -> dict:
+    """Aggregate recent non-merge commits by type and module for weekly reports or changelogs."""
+    root = validate_repo(repo_path)
+    effective_days = None if since_ref else days
+    commits = get_commit_history(
+        root,
+        days=effective_days,
+        max_commits=max_commits,
+        since_ref=since_ref,
+    )
+
+    author_filter = author.strip().lower() if author else None
+    if author_filter:
+        commits = [
+            c
+            for c in commits
+            if author_filter in c.author_name.lower() or author_filter in c.author_email.lower()
+        ]
+
+    merge_commits = sum(1 for c in commits if c.is_merge)
+    non_merge = [c for c in commits if not c.is_merge]
+
+    changes_by_type: dict[str, list[dict]] = defaultdict(list)
+    module_counts: Counter[str] = Counter()
+    author_counts: Counter[str] = Counter()
+    total_added = 0
+    total_deleted = 0
+
+    for commit in non_merge:
+        author_label = commit.author_name or commit.author_email or "Unknown"
+        author_counts[author_label] += 1
+
+        modules = sorted({_top_level_module(f.path) for f in commit.files})
+        for mod in modules:
+            module_counts[mod] += 1
+        for fstat in commit.files:
+            total_added += fstat.added
+            total_deleted += fstat.deleted
+
+        subject = commit.subject.strip()
+        match = _CONVENTIONAL_RE.match(subject)
+        commit_type = match.group(1) if match else "other"
+
+        changes_by_type[commit_type].append(
+            {
+                "sha": commit.sha[:7],
+                "author": author_label,
+                "date": _iso_utc(commit.timestamp),
+                "subject": subject,
+                "modules": modules,
+            }
+        )
+
+    return {
+        "repo_path": str(root),
+        "window_days": None if since_ref else days,
+        "since_ref": since_ref,
+        "author_filter": author or None,
+        "total_commits": len(non_merge),
+        "merge_commits": merge_commits,
+        "lines_added": total_added,
+        "lines_deleted": total_deleted,
+        "authors": [{"author": name, "commits": count} for name, count in author_counts.most_common()],
+        "top_modules": [{"module": mod, "commits": count} for mod, count in module_counts.most_common(8)],
+        "changes_by_type": dict(changes_by_type),
     }

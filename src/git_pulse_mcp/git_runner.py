@@ -109,10 +109,33 @@ def get_total_commit_count(repo_path: Path) -> int:
         raise
 
 
+def get_working_tree_changed_files(repo_path: Path) -> list[str]:
+    """Return sorted deduplicated repo-relative POSIX paths of modified/untracked files."""
+    changed: set[str] = set()
+    commands = [
+        ["diff", "--name-only"],
+        ["diff", "--cached", "--name-only"],
+        ["ls-files", "--others", "--exclude-standard"],
+    ]
+    for args in commands:
+        try:
+            out = run_git(repo_path, args)
+        except GitRepoError as exc:
+            if _is_unborn_head_error(exc):
+                continue
+            raise
+        for raw_line in out.splitlines():
+            path = raw_line.strip().replace("\\", "/")
+            if path:
+                changed.add(path)
+    return sorted(changed)
+
+
 def get_commit_history(
     repo_path: Path,
     days: int | None = None,
     max_commits: int | None = None,
+    since_ref: str | None = None,
 ) -> list[CommitRecord]:
     """Fetch and parse commit history with per-file numstat data."""
     args = [
@@ -121,6 +144,8 @@ def get_commit_history(
         "--numstat",
         f"--format={_COMMIT_MARKER}%n%H%x1f%an%x1f%ae%x1f%at%x1f%P%x1f%s",
     ]
+    if since_ref:
+        args.append(f"{since_ref}..HEAD")
     if days is not None and days > 0:
         args.append(f"--since={days} days ago")
     if max_commits is not None and max_commits > 0:
