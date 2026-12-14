@@ -12,7 +12,7 @@
 - “我刚接手这个项目，帮我看看哪些文件改动最频繁、哪些模块只有一个人写过？”
 - “帮我总结一下过去 7 天大家改了什么，整理一份周报。”
 
-![MCP Inspector 工具调试效果](docs/inspector-demo.jpg)
+![Antigravity 实际调用效果](docs/agent-demo.png)
 
 ## 快速开始
 
