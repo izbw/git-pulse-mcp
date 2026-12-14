@@ -13,6 +13,7 @@ from .git_runner import (
     get_commit_history,
     get_current_branch,
     get_total_commit_count,
+    get_tracked_files,
     get_tracked_files_line_counts,
     get_working_tree_changed_files,
     validate_repo,
@@ -162,7 +163,7 @@ def get_repo_overview(repo_path: str, days: int = 90) -> dict:
     branch = get_current_branch(root)
     total_commits = get_total_commit_count(root)
     recent_commits = get_commit_history(root, days=days)
-    tracked_lines = get_tracked_files_line_counts(root)
+    tracked_files = get_tracked_files(root)
 
     authors = {(c.author_email or c.author_name).lower() for c in recent_commits}
     latest_ts = max((c.timestamp for c in recent_commits), default=0)
@@ -172,7 +173,7 @@ def get_repo_overview(repo_path: str, days: int = 90) -> dict:
             latest_ts = latest_only[0].timestamp
 
     dir_counts: Counter[str] = Counter()
-    for rel_path in tracked_lines:
+    for rel_path in tracked_files:
         dir_counts[_top_level_module(rel_path)] += 1
 
     top_directories = [
@@ -188,7 +189,7 @@ def get_repo_overview(repo_path: str, days: int = 90) -> dict:
         "recent_commits": len(recent_commits),
         "active_authors": len(authors),
         "latest_commit_at": _iso_utc(latest_ts),
-        "tracked_text_files": len(tracked_lines),
+        "tracked_text_files": len(tracked_files),
         "top_directories": top_directories,
     }
 
@@ -203,7 +204,6 @@ def analyze_hotspots(
     """Identify high-churn, frequently modified files ranked by normalized risk score."""
     root = validate_repo(repo_path)
     commits = get_commit_history(root, days=days)
-    tracked_lines = get_tracked_files_line_counts(root)
 
     stats: dict[str, dict[str, int]] = defaultdict(
         lambda: {"commit_count": 0, "lines_added": 0, "lines_deleted": 0}
@@ -238,6 +238,12 @@ def analyze_hotspots(
             "hotspots": [],
         }
 
+    tracked_set = set(get_tracked_files(root))
+    tracked_lines = get_tracked_files_line_counts(
+        root,
+        paths=[p for p in stats if p in tracked_set],
+    )
+
     records = []
     max_commits = 0
     max_churn = 0
@@ -257,7 +263,7 @@ def analyze_hotspots(
                 "lines_deleted": entry["lines_deleted"],
                 "churn": churn,
                 "current_lines": current_lines,
-                "exists_currently": path in tracked_lines,
+                "exists_currently": path in tracked_set,
             }
         )
 
@@ -512,7 +518,7 @@ def analyze_change_impact(
         }
 
     commits = get_commit_history(root, days=days)
-    tracked_lines = get_tracked_files_line_counts(root)
+    tracked_lines = get_tracked_files_line_counts(root, paths=normalized_targets)
     file_counts, pair_counts, analyzed_commits, skipped_bulk_commits, _ = _collect_co_change_stats(
         commits=commits,
         max_files_per_commit=max_files_per_commit,

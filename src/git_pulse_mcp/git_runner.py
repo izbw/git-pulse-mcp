@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -219,13 +220,27 @@ def _parse_git_log(output: str) -> list[CommitRecord]:
     return commits
 
 
-def get_tracked_files_line_counts(repo_path: Path) -> dict[str, int]:
-    """Return current line counts for tracked text files in ``repo_path``."""
+def get_tracked_files(repo_path: Path) -> list[str]:
+    """Return POSIX-normalized paths of all files tracked by Git in ``repo_path``."""
     output = run_git(repo_path, ["ls-files"])
+    paths: list[str] = []
+    for raw_line in output.splitlines():
+        rel_path = raw_line.strip().replace("\\", "/")
+        if rel_path:
+            paths.append(rel_path)
+    return paths
+
+
+def get_tracked_files_line_counts(
+    repo_path: Path,
+    paths: Iterable[str] | None = None,
+) -> dict[str, int]:
+    """Return current line counts for specified (or all tracked) text files in ``repo_path``."""
+    target_paths = list(dict.fromkeys(paths)) if paths is not None else get_tracked_files(repo_path)
     line_counts: dict[str, int] = {}
 
-    for rel_path in output.splitlines():
-        rel_path = rel_path.strip()
+    for rel_path in target_paths:
+        rel_path = rel_path.strip().replace("\\", "/")
         if not rel_path:
             continue
         full_path = repo_path / rel_path
