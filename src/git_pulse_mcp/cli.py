@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 
 from .analyzer import (
     analyze_bus_factor,
@@ -15,19 +16,53 @@ from .analyzer import (
     analyze_recent_changes,
     get_repo_overview,
 )
-from .git_runner import GitRepoError
+from .git_runner import GitRepoError, get_commit_history, get_tracked_files, validate_repo
 
 
 def build_full_report(repo_path: str, days: int, exclude_generated: bool = True) -> dict:
-    """Run the five core Git health analyzers and return a combined report dict."""
+    """Run the five core Git health analyzers once over shared commit and tracked-file data."""
+    if days < 1:
+        raise GitRepoError(f"Parameter 'days' must be >= 1, got {days}.")
+    root = validate_repo(repo_path)
+    tracked_files = get_tracked_files(root)
+    bus_days = max(days, 180)
+    bus_commits = get_commit_history(root, days=bus_days)
+    if days < bus_days:
+        cutoff = int(time.time()) - days * 86400
+        window_commits = [c for c in bus_commits if c.timestamp >= cutoff]
+    else:
+        window_commits = bus_commits
+
     return {
-        "overview": get_repo_overview(repo_path, days=days),
-        "hotspots": analyze_hotspots(repo_path, days=days, exclude_generated=exclude_generated),
-        "logical_coupling": analyze_logical_coupling(
-            repo_path, days=days, exclude_generated=exclude_generated
+        "overview": get_repo_overview(
+            repo_path,
+            days=days,
+            _commits=window_commits,
+            _tracked_files=tracked_files,
         ),
-        "commit_hygiene": analyze_commit_hygiene(repo_path, days=days),
-        "bus_factor": analyze_bus_factor(repo_path, days=max(days, 180)),
+        "hotspots": analyze_hotspots(
+            repo_path,
+            days=days,
+            exclude_generated=exclude_generated,
+            _commits=window_commits,
+            _tracked_files=tracked_files,
+        ),
+        "logical_coupling": analyze_logical_coupling(
+            repo_path,
+            days=days,
+            exclude_generated=exclude_generated,
+            _commits=window_commits,
+        ),
+        "commit_hygiene": analyze_commit_hygiene(
+            repo_path,
+            days=days,
+            _commits=window_commits,
+        ),
+        "bus_factor": analyze_bus_factor(
+            repo_path,
+            days=bus_days,
+            _commits=bus_commits,
+        ),
     }
 
 

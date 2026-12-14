@@ -10,6 +10,7 @@ from itertools import combinations
 
 from .git_runner import (
     CommitRecord,
+    GitRepoError,
     get_commit_history,
     get_current_branch,
     get_total_commit_count,
@@ -87,6 +88,12 @@ def _top_level_module(file_path: str) -> str:
     return normalized.split("/", 1)[0]
 
 
+def _validate_positive_int(name: str, value: int, minimum: int = 1) -> None:
+    """Validate integer parameters against a minimum threshold."""
+    if value < minimum:
+        raise GitRepoError(f"Parameter '{name}' must be >= {minimum}, got {value}.")
+
+
 def _iso_utc(timestamp: int) -> str | None:
     if timestamp <= 0:
         return None
@@ -157,13 +164,20 @@ def _collect_co_change_stats(
     return file_counts, pair_counts, analyzed_commits, skipped_bulk_commits, len(excluded_files_seen)
 
 
-def get_repo_overview(repo_path: str, days: int = 90) -> dict:
+def get_repo_overview(
+    repo_path: str,
+    days: int = 90,
+    *,
+    _commits: list[CommitRecord] | None = None,
+    _tracked_files: list[str] | None = None,
+) -> dict:
     """Return high-level repository health metadata, activity window stats, and module layout."""
+    _validate_positive_int("days", days)
     root = validate_repo(repo_path)
     branch = get_current_branch(root)
     total_commits = get_total_commit_count(root)
-    recent_commits = get_commit_history(root, days=days)
-    tracked_files = get_tracked_files(root)
+    recent_commits = _commits if _commits is not None else get_commit_history(root, days=days)
+    tracked_files = _tracked_files if _tracked_files is not None else get_tracked_files(root)
 
     authors = {(c.author_email or c.author_name).lower() for c in recent_commits}
     latest_ts = max((c.timestamp for c in recent_commits), default=0)
@@ -200,10 +214,15 @@ def analyze_hotspots(
     limit: int = 15,
     exclude_generated: bool = True,
     exclude_patterns: list[str] | None = None,
+    *,
+    _commits: list[CommitRecord] | None = None,
+    _tracked_files: list[str] | None = None,
 ) -> dict:
     """Identify high-churn, frequently modified files ranked by normalized risk score."""
+    _validate_positive_int("days", days)
+    _validate_positive_int("limit", limit)
     root = validate_repo(repo_path)
-    commits = get_commit_history(root, days=days)
+    commits = _commits if _commits is not None else get_commit_history(root, days=days)
 
     stats: dict[str, dict[str, int]] = defaultdict(
         lambda: {"commit_count": 0, "lines_added": 0, "lines_deleted": 0}
@@ -238,7 +257,7 @@ def analyze_hotspots(
             "hotspots": [],
         }
 
-    tracked_set = set(get_tracked_files(root))
+    tracked_set = set(_tracked_files if _tracked_files is not None else get_tracked_files(root))
     tracked_lines = get_tracked_files_line_counts(
         root,
         paths=[p for p in stats if p in tracked_set],
@@ -293,10 +312,16 @@ def analyze_logical_coupling(
     limit: int = 15,
     exclude_generated: bool = True,
     exclude_patterns: list[str] | None = None,
+    *,
+    _commits: list[CommitRecord] | None = None,
 ) -> dict:
     """Detect file pairs that frequently change together while filtering noise and bulk commits."""
+    _validate_positive_int("days", days)
+    _validate_positive_int("min_co_changes", min_co_changes)
+    _validate_positive_int("max_files_per_commit", max_files_per_commit, minimum=2)
+    _validate_positive_int("limit", limit)
     root = validate_repo(repo_path)
-    commits = get_commit_history(root, days=days)
+    commits = _commits if _commits is not None else get_commit_history(root, days=days)
 
     file_counts, pair_counts, analyzed_commits, skipped_bulk_commits, excluded_files_count = (
         _collect_co_change_stats(
@@ -354,10 +379,21 @@ def _is_vague_subject(subject: str) -> bool:
     return cleaned.lower() in _VAGUE_SUBJECTS
 
 
-def analyze_commit_hygiene(repo_path: str, days: int = 90, max_commits: int = 500) -> dict:
+def analyze_commit_hygiene(
+    repo_path: str,
+    days: int = 90,
+    max_commits: int = 500,
+    *,
+    _commits: list[CommitRecord] | None = None,
+) -> dict:
     """Evaluate Conventional Commits compliance, vague commit messages, and merge ratio."""
+    _validate_positive_int("days", days)
+    _validate_positive_int("max_commits", max_commits)
     root = validate_repo(repo_path)
-    commits: list[CommitRecord] = get_commit_history(root, days=days, max_commits=max_commits)
+    if _commits is not None:
+        commits = _commits[:max_commits]
+    else:
+        commits = get_commit_history(root, days=days, max_commits=max_commits)
 
     total = len(commits)
     if total == 0:
@@ -426,10 +462,18 @@ def analyze_commit_hygiene(repo_path: str, days: int = 90, max_commits: int = 50
     }
 
 
-def analyze_bus_factor(repo_path: str, days: int = 180, limit: int = 15) -> dict:
+def analyze_bus_factor(
+    repo_path: str,
+    days: int = 180,
+    limit: int = 15,
+    *,
+    _commits: list[CommitRecord] | None = None,
+) -> dict:
     """Assess knowledge concentration and single-author risk across top-level modules."""
+    _validate_positive_int("days", days)
+    _validate_positive_int("limit", limit)
     root = validate_repo(repo_path)
-    commits = get_commit_history(root, days=days)
+    commits = _commits if _commits is not None else get_commit_history(root, days=days)
 
     module_authors: dict[str, Counter[str]] = defaultdict(Counter)
 
@@ -496,6 +540,9 @@ def analyze_change_impact(
     exclude_patterns: list[str] | None = None,
 ) -> dict:
     """Predict missing co-changed files, risk level, and best reviewers for pending changes."""
+    _validate_positive_int("days", days)
+    _validate_positive_int("min_co_changes", min_co_changes)
+    _validate_positive_int("max_files_per_commit", max_files_per_commit, minimum=2)
     root = validate_repo(repo_path)
     if target_files:
         source = "explicit"
@@ -630,6 +677,9 @@ def analyze_recent_changes(
     max_commits: int = 200,
 ) -> dict:
     """Aggregate recent non-merge commits by type and module for weekly reports or changelogs."""
+    if not since_ref:
+        _validate_positive_int("days", days)
+    _validate_positive_int("max_commits", max_commits)
     root = validate_repo(repo_path)
     effective_days = None if since_ref else days
     commits = get_commit_history(

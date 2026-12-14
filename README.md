@@ -67,10 +67,22 @@ uv run git-pulse-cli /path/to/repo --days 180 --no-exclude
 uv run git-pulse-cli /path/to/repo --days 180 --json
 ```
 
-### 3. 运行单元测试
+### 3. 运行单元测试与协议端到端测试
+
+包含逻辑单元测试与真实 `stdio` 子进程 JSON-RPC 端到端测试（校验 `ToolAnnotations(readOnlyHint=True)` 与 Schema 契约）：
 
 ```bash
 uv run pytest -v
+```
+
+### 4. 使用官方 MCP Inspector 交互式调试与发布打包校验
+
+```bash
+# 浏览器打开 MCP Inspector 验证 Tool Schema 与响应体
+npx @modelcontextprotocol/inspector uv --directory d:/ai_coding/git-pulse-mcp run git-pulse-mcp
+
+# 构建 wheel 与源码包
+uv build
 ```
 
 ## 接入 MCP 客户端

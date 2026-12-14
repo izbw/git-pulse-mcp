@@ -124,3 +124,13 @@ def test_analyze_recent_changes_and_author_filter(sample_repo: Path) -> None:
     assert charlie_only["total_commits"] == 4
     assert len(charlie_only["authors"]) == 1
     assert charlie_only["authors"][0]["author"] == "Charlie"
+
+
+def test_invalid_numeric_parameters_raise_error(sample_repo: Path) -> None:
+    repo = str(sample_repo)
+    with pytest.raises(GitRepoError, match="days"):
+        get_repo_overview(repo, days=0)
+    with pytest.raises(GitRepoError, match="limit"):
+        analyze_hotspots(repo, limit=0)
+    with pytest.raises(GitRepoError, match="min_co_changes"):
+        analyze_logical_coupling(repo, min_co_changes=0)

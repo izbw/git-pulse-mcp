@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Callable
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
 
 from .analyzer import (
     analyze_bus_factor,
@@ -19,6 +20,13 @@ from .git_runner import GitRepoError
 
 mcp = MCPServer("git-pulse-mcp")
 
+_READ_ONLY_ANNOTATIONS = ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=False,
+)
+
 
 def _safe_call(fn: Callable[..., dict], *args: object, **kwargs: object) -> dict:
     """Execute an analyzer safely and convert GitRepoError to a structured error payload."""
@@ -28,7 +36,7 @@ def _safe_call(fn: Callable[..., dict], *args: object, **kwargs: object) -> dict
         return {"error": str(exc)}
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def tool_get_repo_overview(repo_path: str, days: int = 90) -> dict:
     """Get high-level Git repository health metadata, active authors, and layout.
 
@@ -39,7 +47,7 @@ def tool_get_repo_overview(repo_path: str, days: int = 90) -> dict:
     return _safe_call(get_repo_overview, repo_path=repo_path, days=days)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def tool_analyze_hotspots(
     repo_path: str,
     days: int = 90,
@@ -66,7 +74,7 @@ def tool_analyze_hotspots(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def tool_analyze_logical_coupling(
     repo_path: str,
     days: int = 90,
@@ -99,7 +107,7 @@ def tool_analyze_logical_coupling(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def tool_analyze_commit_hygiene(repo_path: str, days: int = 90, max_commits: int = 500) -> dict:
     """Evaluate Conventional Commits compliance, vague commit messages, and merge ratio.
 
@@ -111,7 +119,7 @@ def tool_analyze_commit_hygiene(repo_path: str, days: int = 90, max_commits: int
     return _safe_call(analyze_commit_hygiene, repo_path=repo_path, days=days, max_commits=max_commits)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def tool_analyze_bus_factor(repo_path: str, days: int = 180, limit: int = 15) -> dict:
     """Assess knowledge concentration and single-author risk by top-level module.
 
@@ -123,7 +131,7 @@ def tool_analyze_bus_factor(repo_path: str, days: int = 180, limit: int = 15) ->
     return _safe_call(analyze_bus_factor, repo_path=repo_path, days=days, limit=limit)
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def tool_analyze_change_impact(
     repo_path: str,
     target_files: list[str] | None = None,
@@ -147,7 +155,7 @@ def tool_analyze_change_impact(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
 def tool_analyze_recent_changes(
     repo_path: str,
     days: int = 7,
