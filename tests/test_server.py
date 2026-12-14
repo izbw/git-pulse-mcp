@@ -1,5 +1,3 @@
-"""Unit tests for the MCPServer tool & prompt registration."""
-
 from __future__ import annotations
 
 import asyncio

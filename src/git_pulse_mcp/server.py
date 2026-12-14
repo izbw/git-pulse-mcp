@@ -1,5 +1,3 @@
-"""MCP server entrypoint exposing Git repository health, change impact, and changelog tools."""
-
 from __future__ import annotations
 
 from typing import Callable
@@ -29,25 +27,24 @@ _READ_ONLY_ANNOTATIONS = ToolAnnotations(
 
 
 def _safe_call(fn: Callable[..., dict], *args: object, **kwargs: object) -> dict:
-    """Execute an analyzer safely and convert GitRepoError to a structured error payload."""
     try:
         return fn(*args, **kwargs)
     except GitRepoError as exc:
         return {"error": str(exc)}
 
 
-@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
+@mcp.tool(
+    description="Get high-level Git repository health metadata, active authors, and module layout.",
+    annotations=_READ_ONLY_ANNOTATIONS,
+)
 def tool_get_repo_overview(repo_path: str, days: int = 90) -> dict:
-    """Get high-level Git repository health metadata, active authors, and layout.
-
-    Args:
-        repo_path: Local filesystem path to the Git repository.
-        days: Lookback window in days for recent activity metrics (default: 90).
-    """
     return _safe_call(get_repo_overview, repo_path=repo_path, days=days)
 
 
-@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
+@mcp.tool(
+    description="Find high-churn, frequently modified files ranked by normalized risk score, filtering lockfiles by default.",
+    annotations=_READ_ONLY_ANNOTATIONS,
+)
 def tool_analyze_hotspots(
     repo_path: str,
     days: int = 90,
@@ -55,15 +52,6 @@ def tool_analyze_hotspots(
     exclude_generated: bool = True,
     exclude_patterns: list[str] | None = None,
 ) -> dict:
-    """Find high-churn, frequently modified files ranked by a normalized risk score.
-
-    Args:
-        repo_path: Local filesystem path to the Git repository.
-        days: Lookback window in days (default: 90).
-        limit: Maximum number of hotspot files to return (default: 15).
-        exclude_generated: Filter out lockfiles and auto-generated assets (default: True).
-        exclude_patterns: Optional extra glob patterns to exclude.
-    """
     return _safe_call(
         analyze_hotspots,
         repo_path=repo_path,
@@ -74,7 +62,10 @@ def tool_analyze_hotspots(
     )
 
 
-@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
+@mcp.tool(
+    description="Detect file pairs that frequently change together while filtering noise and bulk commits.",
+    annotations=_READ_ONLY_ANNOTATIONS,
+)
 def tool_analyze_logical_coupling(
     repo_path: str,
     days: int = 90,
@@ -84,17 +75,6 @@ def tool_analyze_logical_coupling(
     exclude_generated: bool = True,
     exclude_patterns: list[str] | None = None,
 ) -> dict:
-    """Detect file pairs that frequently change together, filtering noise and bulk commits.
-
-    Args:
-        repo_path: Local filesystem path to the Git repository.
-        days: Lookback window in days (default: 90).
-        min_co_changes: Minimum co-change commit count to include a pair (default: 3).
-        max_files_per_commit: Ignore commits touching more than this many files (default: 20).
-        limit: Maximum number of coupled file pairs to return (default: 15).
-        exclude_generated: Filter out lockfiles and auto-generated assets (default: True).
-        exclude_patterns: Optional extra glob patterns to exclude.
-    """
     return _safe_call(
         analyze_logical_coupling,
         repo_path=repo_path,
@@ -107,45 +87,32 @@ def tool_analyze_logical_coupling(
     )
 
 
-@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
+@mcp.tool(
+    description="Evaluate Conventional Commits compliance, vague commit messages, and merge ratio.",
+    annotations=_READ_ONLY_ANNOTATIONS,
+)
 def tool_analyze_commit_hygiene(repo_path: str, days: int = 90, max_commits: int = 500) -> dict:
-    """Evaluate Conventional Commits compliance, vague commit messages, and merge ratio.
-
-    Args:
-        repo_path: Local filesystem path to the Git repository.
-        days: Lookback window in days (default: 90).
-        max_commits: Maximum recent commits to inspect (default: 500).
-    """
     return _safe_call(analyze_commit_hygiene, repo_path=repo_path, days=days, max_commits=max_commits)
 
 
-@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
+@mcp.tool(
+    description="Assess knowledge concentration and single-author Bus Factor risk by top-level module.",
+    annotations=_READ_ONLY_ANNOTATIONS,
+)
 def tool_analyze_bus_factor(repo_path: str, days: int = 180, limit: int = 15) -> dict:
-    """Assess knowledge concentration and single-author risk by top-level module.
-
-    Args:
-        repo_path: Local filesystem path to the Git repository.
-        days: Lookback window in days (default: 180).
-        limit: Maximum number of modules to return (default: 15).
-    """
     return _safe_call(analyze_bus_factor, repo_path=repo_path, days=days, limit=limit)
 
 
-@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
+@mcp.tool(
+    description="Predict potentially forgotten coupled files, change risk, and recommended reviewers for pending edits.",
+    annotations=_READ_ONLY_ANNOTATIONS,
+)
 def tool_analyze_change_impact(
     repo_path: str,
     target_files: list[str] | None = None,
     days: int = 180,
     min_co_changes: int = 2,
 ) -> dict:
-    """Predict potentially forgotten coupled files, change risk, and reviewers for pending edits.
-
-    Args:
-        repo_path: Local filesystem path to the Git repository.
-        target_files: Optional list of changed files; if omitted, auto-reads working tree changes.
-        days: Historical lookback window in days (default: 180).
-        min_co_changes: Minimum historical co-change threshold (default: 2).
-    """
     return _safe_call(
         analyze_change_impact,
         repo_path=repo_path,
@@ -155,21 +122,16 @@ def tool_analyze_change_impact(
     )
 
 
-@mcp.tool(annotations=_READ_ONLY_ANNOTATIONS)
+@mcp.tool(
+    description="Aggregate recent commits by type and module for weekly dev reports or release changelogs.",
+    annotations=_READ_ONLY_ANNOTATIONS,
+)
 def tool_analyze_recent_changes(
     repo_path: str,
     days: int = 7,
     author: str | None = None,
     since_ref: str | None = None,
 ) -> dict:
-    """Aggregate recent commits by type and module for weekly dev reports or release changelogs.
-
-    Args:
-        repo_path: Local filesystem path to the Git repository.
-        days: Lookback window in days when since_ref is not set (default: 7).
-        author: Optional substring filter for author name or email.
-        since_ref: Optional base Git tag or commit SHA (uses ``<since_ref>..HEAD``).
-    """
     return _safe_call(
         analyze_recent_changes,
         repo_path=repo_path,
@@ -179,9 +141,10 @@ def tool_analyze_recent_changes(
     )
 
 
-@mcp.prompt()
+@mcp.prompt(
+    description="Guide an AI assistant to perform a comprehensive Git repository health audit.",
+)
 def repo_health_audit(repo_path: str) -> str:
-    """Guide an AI assistant to perform a comprehensive Git repository health audit."""
     return (
         f"Perform a comprehensive Git repository health audit for `{repo_path}`.\n\n"
         "Call all five repository health tools in order:\n"
@@ -199,9 +162,10 @@ def repo_health_audit(repo_path: str) -> str:
     )
 
 
-@mcp.prompt()
+@mcp.prompt(
+    description="Guide an AI assistant to check pending edits for forgotten coupled files and reviewers.",
+)
 def pre_commit_risk_check(repo_path: str) -> str:
-    """Guide an AI assistant to check pending edits for forgotten coupled files and reviewers."""
     return (
         f"Perform a pre-commit / pre-PR risk check for pending changes in `{repo_path}`.\n\n"
         "1. Call `tool_analyze_change_impact(repo_path)` (leave `target_files` empty so it inspects the working tree).\n"
@@ -211,9 +175,10 @@ def pre_commit_risk_check(repo_path: str) -> str:
     )
 
 
-@mcp.prompt()
+@mcp.prompt(
+    description="Guide an AI assistant to draft a structured weekly report or release changelog.",
+)
 def weekly_dev_report(repo_path: str, days: int = 7, author: str = "") -> str:
-    """Guide an AI assistant to draft a structured weekly report or release changelog."""
     author_arg = f", author={author!r}" if author else ""
     return (
         f"Draft a clear engineering weekly report / changelog for `{repo_path}` over the last {days} days.\n\n"
@@ -227,7 +192,6 @@ def weekly_dev_report(repo_path: str, days: int = 7, author: str = "") -> str:
 
 
 def main() -> None:
-    """Run the MCP server over stdio."""
     mcp.run(transport="stdio")
 
 

@@ -1,5 +1,3 @@
-"""End-to-end stdio JSON-RPC protocol tests for git-pulse-mcp."""
-
 from __future__ import annotations
 
 import asyncio
@@ -24,6 +22,7 @@ async def _run_e2e_session(sample_repo: Path) -> None:
             tools_res = await session.list_tools()
             assert len(tools_res.tools) == 7
             for tool in tools_res.tools:
+                assert bool(tool.description)
                 assert tool.annotations is not None
                 assert tool.annotations.read_only_hint is True
                 assert tool.annotations.destructive_hint is False

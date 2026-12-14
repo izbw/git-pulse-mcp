@@ -1,5 +1,3 @@
-"""Pytest fixtures creating deterministic temporary Git repositories."""
-
 from __future__ import annotations
 
 import os
@@ -48,7 +46,6 @@ def _commit_files(
 
 @pytest.fixture
 def empty_repo(tmp_path: Path) -> Path:
-    """Create an initialized Git repository with zero commits."""
     repo = tmp_path / "empty_repo"
     repo.mkdir()
     _git(repo, "init")
@@ -59,14 +56,12 @@ def empty_repo(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def sample_repo(tmp_path: Path) -> Path:
-    """Create a realistic Git repository covering hotspots, coupling, lockfile noise, hygiene, and bus factor."""
     repo = tmp_path / "sample_repo"
     repo.mkdir()
     _git(repo, "init")
     _git(repo, "config", "user.name", "Alice")
     _git(repo, "config", "user.email", "alice@example.com")
 
-    # 1. Initial core, coupled files, and noisy lockfile (Alice)
     _commit_files(
         repo,
         {
@@ -81,7 +76,6 @@ def sample_repo(tmp_path: Path) -> Path:
         author_email="alice@example.com",
     )
 
-    # 2-4. Repeated co-changes of api.py + schema.py + core.py + lockfile (Bob & Alice)
     _commit_files(
         repo,
         {
@@ -119,7 +113,6 @@ def sample_repo(tmp_path: Path) -> Path:
         author_email="alice@example.com",
     )
 
-    # 5-8. Single-author payments module (4 commits all by Charlie -> high bus factor risk)
     for idx in range(1, 5):
         _commit_files(
             repo,
@@ -132,7 +125,6 @@ def sample_repo(tmp_path: Path) -> Path:
             author_email="charlie@example.com",
         )
 
-    # 9. Bulk commit touching 25 files (must be skipped by logical coupling filter)
     bulk_files = {f"generated/file_{i:02d}.txt": f"generated content {i}\n" for i in range(25)}
     _commit_files(
         repo,

@@ -1,5 +1,3 @@
-"""Terminal CLI for previewing Git Pulse health, change impact, and weekly reports."""
-
 from __future__ import annotations
 
 import argparse
@@ -20,7 +18,6 @@ from .git_runner import GitRepoError, get_commit_history, get_tracked_files, val
 
 
 def build_full_report(repo_path: str, days: int, exclude_generated: bool = True) -> dict:
-    """Run the five core Git health analyzers once over shared commit and tracked-file data."""
     if days < 1:
         raise GitRepoError(f"Parameter 'days' must be >= 1, got {days}.")
     root = validate_repo(repo_path)
@@ -178,7 +175,6 @@ def _print_weekly_report(weekly: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint."""
     parser = argparse.ArgumentParser(description="Analyze Git repository health from the terminal.")
     parser.add_argument("repo_path", nargs="?", default=".", help="Path to Git repository (default: .)")
     parser.add_argument("--days", type=int, default=90, help="Lookback window in days (default: 90)")

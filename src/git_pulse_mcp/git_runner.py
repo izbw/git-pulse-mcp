@@ -1,5 +1,3 @@
-"""Safe Git CLI runner and commit history parser."""
-
 from __future__ import annotations
 
 import subprocess
@@ -9,13 +7,11 @@ from pathlib import Path
 
 
 class GitRepoError(RuntimeError):
-    """Raised when a path is invalid, not a Git repository, or Git execution fails."""
+    pass
 
 
 @dataclass(slots=True)
 class FileStat:
-    """Line-level change statistics for a single file within a commit."""
-
     path: str
     added: int
     deleted: int
@@ -24,8 +20,6 @@ class FileStat:
 
 @dataclass(slots=True)
 class CommitRecord:
-    """Parsed metadata and changed files for a single Git commit."""
-
     sha: str
     author_name: str
     author_email: str
@@ -40,7 +34,6 @@ _FIELD_SEP = "\x1f"
 
 
 def run_git(repo_path: str | Path, args: list[str], timeout: int = 30) -> str:
-    """Run a Git command safely in ``repo_path`` and return stdout."""
     path = Path(repo_path)
     if not path.exists() or not path.is_dir():
         raise GitRepoError(f"Repository path does not exist or is not a directory: {repo_path}")
@@ -70,7 +63,6 @@ def run_git(repo_path: str | Path, args: list[str], timeout: int = 30) -> str:
 
 
 def validate_repo(repo_path: str | Path) -> Path:
-    """Verify ``repo_path`` is inside a Git working tree and return its root Path."""
     top_level = run_git(repo_path, ["rev-parse", "--show-toplevel"]).strip()
     if not top_level:
         raise GitRepoError(f"Not a valid Git repository: {repo_path}")
@@ -78,7 +70,6 @@ def validate_repo(repo_path: str | Path) -> Path:
 
 
 def _is_unborn_head_error(exc: GitRepoError) -> bool:
-    """Detect Git errors caused by a repository with zero commits yet."""
     msg = str(exc).lower()
     return (
         "does not have any commits yet" in msg
@@ -89,7 +80,6 @@ def _is_unborn_head_error(exc: GitRepoError) -> bool:
 
 
 def get_current_branch(repo_path: Path) -> str:
-    """Return the current branch name, falling back to 'HEAD' for detached/unborn repos."""
     try:
         branch = run_git(repo_path, ["rev-parse", "--abbrev-ref", "HEAD"]).strip()
         return branch or "HEAD"
@@ -100,7 +90,6 @@ def get_current_branch(repo_path: Path) -> str:
 
 
 def get_total_commit_count(repo_path: Path) -> int:
-    """Return total commit count on HEAD, returning 0 for an empty repository."""
     try:
         out = run_git(repo_path, ["rev-list", "--count", "HEAD"]).strip()
         return int(out) if out else 0
@@ -111,7 +100,6 @@ def get_total_commit_count(repo_path: Path) -> int:
 
 
 def get_working_tree_changed_files(repo_path: Path) -> list[str]:
-    """Return sorted deduplicated repo-relative POSIX paths of modified/untracked files."""
     changed: set[str] = set()
     commands = [
         ["diff", "--name-only"],
@@ -138,7 +126,6 @@ def get_commit_history(
     max_commits: int | None = None,
     since_ref: str | None = None,
 ) -> list[CommitRecord]:
-    """Fetch and parse commit history with per-file numstat data."""
     args = [
         "log",
         "--no-renames",
@@ -163,7 +150,6 @@ def get_commit_history(
 
 
 def _parse_git_log(output: str) -> list[CommitRecord]:
-    """Parse ``git log --numstat`` output into CommitRecord instances."""
     commits: list[CommitRecord] = []
     current: CommitRecord | None = None
     expect_header = False
@@ -221,7 +207,6 @@ def _parse_git_log(output: str) -> list[CommitRecord]:
 
 
 def get_tracked_files(repo_path: Path) -> list[str]:
-    """Return POSIX-normalized paths of all files tracked by Git in ``repo_path``."""
     output = run_git(repo_path, ["ls-files"])
     paths: list[str] = []
     for raw_line in output.splitlines():
@@ -235,7 +220,6 @@ def get_tracked_files_line_counts(
     repo_path: Path,
     paths: Iterable[str] | None = None,
 ) -> dict[str, int]:
-    """Return current line counts for specified (or all tracked) text files in ``repo_path``."""
     target_paths = list(dict.fromkeys(paths)) if paths is not None else get_tracked_files(repo_path)
     line_counts: dict[str, int] = {}
 

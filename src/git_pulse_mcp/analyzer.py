@@ -1,5 +1,3 @@
-"""Pure Git repository health and change analysis functions."""
-
 from __future__ import annotations
 
 import fnmatch
@@ -73,7 +71,6 @@ _VAGUE_SUBJECTS = frozenset(
 
 
 def _normalize_path(file_path: str) -> str:
-    """Normalize repo-relative file path to POSIX style without leading './'."""
     normalized = file_path.strip().replace("\\", "/")
     while normalized.startswith("./"):
         normalized = normalized[2:]
@@ -81,7 +78,6 @@ def _normalize_path(file_path: str) -> str:
 
 
 def _top_level_module(file_path: str) -> str:
-    """Return the first path segment of a repo-relative path, or '(root)'."""
     normalized = _normalize_path(file_path)
     if "/" not in normalized:
         return "(root)"
@@ -89,7 +85,6 @@ def _top_level_module(file_path: str) -> str:
 
 
 def _validate_positive_int(name: str, value: int, minimum: int = 1) -> None:
-    """Validate integer parameters against a minimum threshold."""
     if value < minimum:
         raise GitRepoError(f"Parameter '{name}' must be >= {minimum}, got {value}.")
 
@@ -105,7 +100,6 @@ def _is_excluded(
     exclude_generated: bool = True,
     exclude_patterns: list[str] | None = None,
 ) -> bool:
-    """Return True if file_path matches built-in noise patterns or custom exclude_patterns."""
     patterns: list[str] = []
     if exclude_generated:
         patterns.extend(DEFAULT_EXCLUDE_PATTERNS)
@@ -131,7 +125,6 @@ def _collect_co_change_stats(
     exclude_generated: bool,
     exclude_patterns: list[str] | None,
 ) -> tuple[Counter[str], Counter[tuple[str, str]], int, int, int]:
-    """Aggregate per-file counts and file-pair co-changes with noise & bulk filtering."""
     file_counts: Counter[str] = Counter()
     pair_counts: Counter[tuple[str, str]] = Counter()
     analyzed_commits = 0
@@ -171,7 +164,6 @@ def get_repo_overview(
     _commits: list[CommitRecord] | None = None,
     _tracked_files: list[str] | None = None,
 ) -> dict:
-    """Return high-level repository health metadata, activity window stats, and module layout."""
     _validate_positive_int("days", days)
     root = validate_repo(repo_path)
     branch = get_current_branch(root)
@@ -218,7 +210,6 @@ def analyze_hotspots(
     _commits: list[CommitRecord] | None = None,
     _tracked_files: list[str] | None = None,
 ) -> dict:
-    """Identify high-churn, frequently modified files ranked by normalized risk score."""
     _validate_positive_int("days", days)
     _validate_positive_int("limit", limit)
     root = validate_repo(repo_path)
@@ -315,7 +306,6 @@ def analyze_logical_coupling(
     *,
     _commits: list[CommitRecord] | None = None,
 ) -> dict:
-    """Detect file pairs that frequently change together while filtering noise and bulk commits."""
     _validate_positive_int("days", days)
     _validate_positive_int("min_co_changes", min_co_changes)
     _validate_positive_int("max_files_per_commit", max_files_per_commit, minimum=2)
@@ -386,7 +376,6 @@ def analyze_commit_hygiene(
     *,
     _commits: list[CommitRecord] | None = None,
 ) -> dict:
-    """Evaluate Conventional Commits compliance, vague commit messages, and merge ratio."""
     _validate_positive_int("days", days)
     _validate_positive_int("max_commits", max_commits)
     root = validate_repo(repo_path)
@@ -469,7 +458,6 @@ def analyze_bus_factor(
     *,
     _commits: list[CommitRecord] | None = None,
 ) -> dict:
-    """Assess knowledge concentration and single-author risk across top-level modules."""
     _validate_positive_int("days", days)
     _validate_positive_int("limit", limit)
     root = validate_repo(repo_path)
@@ -539,7 +527,6 @@ def analyze_change_impact(
     exclude_generated: bool = True,
     exclude_patterns: list[str] | None = None,
 ) -> dict:
-    """Predict missing co-changed files, risk level, and best reviewers for pending changes."""
     _validate_positive_int("days", days)
     _validate_positive_int("min_co_changes", min_co_changes)
     _validate_positive_int("max_files_per_commit", max_files_per_commit, minimum=2)
@@ -676,7 +663,6 @@ def analyze_recent_changes(
     since_ref: str | None = None,
     max_commits: int = 200,
 ) -> dict:
-    """Aggregate recent non-merge commits by type and module for weekly reports or changelogs."""
     if not since_ref:
         _validate_positive_int("days", days)
     _validate_positive_int("max_commits", max_commits)

@@ -1,5 +1,3 @@
-"""Unit tests for git_pulse_mcp.analyzer and git_pulse_mcp.git_runner."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -106,7 +104,6 @@ def test_analyze_change_impact_explicit_and_working_tree(sample_repo: Path) -> N
     reviewers = {r["author"] for r in explicit["recommended_reviewers"]}
     assert reviewers == {"Alice", "Bob"}
 
-    # Modify src/api.py in working tree without committing -> auto-detected
     (sample_repo / "src" / "api.py").write_text("def get_user():\n    return {'id': 99}\n", encoding="utf-8")
     auto_result = analyze_change_impact(str(sample_repo), target_files=None, min_co_changes=3)
     assert auto_result["source"] == "working_tree"
